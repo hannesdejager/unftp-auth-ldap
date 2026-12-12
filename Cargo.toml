@@ -1,0 +1,43 @@
+[package]
+name = "unftp-auth-ldap"
+version = "0.1.0"
+edition = "2024"
+authors = ["Hannes de Jager <hannes@cloudinvoke.com>"]
+license = "Apache-2.0"
+description = "LDAP authentication and user-detail lookup for libunftp"
+repository = "https://github.com/hannesdejager/unftp-auth-ldap"
+documentation = "https://docs.rs/unftp-auth-ldap"
+readme = "README.md"
+keywords = ["libunftp", "ftp", "ftps", "ldap", "authentication"]
+categories = ["authentication", "network-programming"]
+
+[features]
+default = ["aws_lc_rs"]
+aws_lc_rs = ["ldap3/tls-rustls-aws-lc-rs", "rustls/aws_lc_rs", "libunftp/aws_lc_rs"]
+ring = ["ldap3/tls-rustls-ring", "rustls/ring", "libunftp/ring"]
+
+[dependencies]
+async-trait = "0.1"
+# Tokio-native LDAP avoids blocking the server or requiring platform LDAP libraries.
+# Rustls provider features match libunftp; native TLS would add another TLS stack.
+ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls", "rustls-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-native-certs = "0.8"
+rustls-pemfile = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
+unftp-core = "0.1.2"
+url = "2"
+
+[dev-dependencies]
+libunftp = { version = "0.27.1", default-features = false }
+unftp-sbe-fs = "0.4.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "process", "fs"] }
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[lints.clippy]
+all = "deny"

@@ -1,0 +1,73 @@
+dn: dc=example,dc=org
+objectClass: domain
+dc: example
+
+dn: ou=people,dc=example,dc=org
+objectClass: organizationalUnit
+ou: people
+
+dn: cn=reader,dc=example,dc=org
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: reader
+userPassword: fixture-reader-password
+
+dn: uid=alice,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+objectClass: posixAccount
+uid: alice
+cn: Alice
+sn: Example
+uidNumber: 1001
+gidNumber: 1001
+homeDirectory: /alice
+description: ftp-enabled
+userPassword: alice-password
+
+dn: uid=bob,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+objectClass: posixAccount
+uid: bob
+cn: Bob
+sn: Example
+uidNumber: 1002
+gidNumber: 1001
+homeDirectory: /bob
+description: ftp-enabled
+userPassword: bob-password
+
+dn: uid=disabled,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: disabled
+cn: Disabled
+sn: Example
+description: ftp-disabled
+userPassword: disabled-password
+
+dn: cn=duplicate-one,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: duplicate
+cn: Duplicate One
+sn: Example
+userPassword: password
+
+dn: cn=duplicate-two,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: duplicate
+cn: Duplicate Two
+sn: Example
+userPassword: password
+
+dn: uid=multi,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: multi
+uid: alias
+cn: Multiple Names
+sn: Example
+userPassword: password
+
+dn: uid=referral,dc=example,dc=org
+objectClass: referral
+objectClass: extensibleObject
+uid: referral
+ref: ldap://127.0.0.1:1/dc=elsewhere,dc=org
