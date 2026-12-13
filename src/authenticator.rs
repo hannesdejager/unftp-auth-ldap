@@ -1,7 +1,7 @@
 //! Password verification uses a dedicated end-user connection so the search
 //! identity cannot be changed by a concurrent login or failed rebind.
 
-use crate::{Error, LdapDirectory, directory::check_result};
+use crate::{Error, LdapDirectory, directory::check_result, error::transport_error};
 use async_trait::async_trait;
 use unftp_core::auth::{AuthenticationError, Authenticator, Credentials, Principal};
 
@@ -16,6 +16,7 @@ pub struct LdapAuthenticator {
 
 #[async_trait]
 impl Authenticator for LdapAuthenticator {
+    #[tracing_attributes::instrument(skip_all)]
     async fn authenticate(&self, username: &str, creds: &Credentials) -> Result<Principal, AuthenticationError> {
         let password = creds.password.as_deref().filter(|p| !p.is_empty()).ok_or(AuthenticationError::BadPassword)?;
         if username.trim().is_empty() || username.contains('\0') {
@@ -29,7 +30,11 @@ impl Authenticator for LdapAuthenticator {
                 let entry = self.directory.lookup(username, &[]).await?;
                 let canonical = entry.single(self.directory.username_attribute())?.to_owned();
                 let mut user_connection = self.directory.connect().await?;
-                let result = user_connection.ldap.simple_bind(entry.dn(), password).await.map_err(|_| Error::Transport)?;
+                let result = user_connection
+                    .ldap
+                    .simple_bind(entry.dn(), password)
+                    .await
+                    .map_err(|error| transport_error("user bind", error))?;
                 check_result("user bind", result)?;
                 Ok(Principal { username: canonical })
             })

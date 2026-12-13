@@ -177,8 +177,7 @@ impl DirectoryBuilder {
 
     /// Validate configuration and load trust roots without connecting to LDAP.
     pub fn build(self) -> Result<LdapDirectory, ConfigurationError> {
-        let invalid = |message| ConfigurationError(message);
-        let url = Url::parse(&self.url).map_err(|_| invalid("invalid directory URL"))?;
+        let url = Url::parse(&self.url).map_err(|_| ConfigurationError::InvalidEndpoint)?;
         if !matches!(url.scheme(), "ldap" | "ldaps")
             || url.host_str().is_none()
             || !url.username().is_empty()
@@ -187,31 +186,33 @@ impl DirectoryBuilder {
             || url.fragment().is_some()
             || !matches!(url.path(), "" | "/")
         {
-            return Err(invalid("use an ldap:// or ldaps:// host URL without credentials, search parameters, or a path"));
+            return Err(ConfigurationError::InvalidEndpoint);
         }
         if self.base.trim().is_empty() || self.base.contains('\0') {
-            return Err(invalid("a nonempty search base DN is required"));
+            return Err(ConfigurationError::InvalidBaseDn);
         }
         if !valid_attribute(&self.username_attribute) {
-            return Err(invalid("invalid username attribute"));
+            return Err(ConfigurationError::InvalidUsernameAttribute);
         }
         if ldap3::parse_filter(&self.eligibility_filter).is_err() {
-            return Err(invalid("invalid eligibility filter"));
+            return Err(ConfigurationError::InvalidFilter);
         }
         match &self.service {
             Some(s) if s.dn.trim().is_empty() || s.dn.contains('\0') || s.password.is_empty() => {
-                return Err(invalid("service DN and password must be nonempty"));
+                return Err(ConfigurationError::InvalidServiceAccount);
             }
-            None if !self.anonymous => return Err(invalid("configure a service account or explicitly allow anonymous search")),
+            None if !self.anonymous => return Err(ConfigurationError::MissingSearchIdentity),
             _ => {}
         }
-        if self.concurrency == 0
-            || self.concurrency > Semaphore::MAX_PERMITS
-            || self.max_entry_bytes == 0
-            || self.operation_timeout.is_zero()
-            || self.connect_timeout.is_zero()
-        {
-            return Err(invalid("timeouts and limits must be positive and concurrency within Tokio's supported range"));
+        for (invalid, setting) in [
+            (self.concurrency == 0 || self.concurrency > Semaphore::MAX_PERMITS, "max_concurrent_operations"),
+            (self.max_entry_bytes == 0, "max_entry_bytes"),
+            (self.operation_timeout.is_zero(), "operation_timeout"),
+            (self.connect_timeout.is_zero(), "connect_timeout"),
+        ] {
+            if invalid {
+                return Err(ConfigurationError::InvalidLimit { setting });
+            }
         }
         let mut settings = LdapConnSettings::new().set_conn_timeout(self.connect_timeout);
         if url.scheme() == "ldaps" || !self.plaintext {
@@ -223,30 +224,23 @@ impl DirectoryBuilder {
             if !self.ca_pem.is_empty() {
                 let certs = rustls_pemfile::certs(&mut Cursor::new(&self.ca_pem))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| invalid("invalid CA certificate PEM"))?;
+                    .map_err(|_| ConfigurationError::InvalidCaCertificates)?;
                 if certs.is_empty() {
-                    return Err(invalid("CA PEM contains no certificates"));
+                    return Err(ConfigurationError::InvalidCaCertificates);
                 }
                 for cert in certs {
-                    roots.add(cert).map_err(|_| invalid("invalid CA certificate"))?;
+                    roots.add(cert).map_err(|_| ConfigurationError::InvalidCaCertificates)?;
                 }
             }
             if roots.is_empty() {
-                return Err(invalid("no trusted certificate roots are available"));
+                return Err(ConfigurationError::NoTrustRoots);
             }
-            // Explicit selection also works when a downstream application enables
-            // both provider features; Rustls's implicit selection would panic.
-            #[cfg(feature = "aws_lc_rs")]
-            let provider = rustls::crypto::aws_lc_rs::default_provider();
-            #[cfg(all(not(feature = "aws_lc_rs"), feature = "ring"))]
-            #[allow(
-                deprecated,
-                reason = "Ring remains an explicit compatibility option; AWS-LC is the default for post-quantum support"
-            )]
-            let provider = rustls::crypto::ring::default_provider();
-            let tls = ClientConfig::builder_with_provider(Arc::new(provider))
+            // Honor an application's installed provider, including custom providers.
+            // An explicit fallback also works when both Cargo provider features unify.
+            let provider = crypto_provider();
+            let tls = ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
-                .map_err(|_| invalid("invalid TLS protocol configuration"))?
+                .map_err(|_| ConfigurationError::TlsProtocols)?
                 .with_root_certificates(roots)
                 .with_no_client_auth();
             settings = settings.set_config(Arc::new(tls)).set_starttls(url.scheme() == "ldap");
@@ -260,4 +254,16 @@ pub(crate) fn valid_attribute(attribute: &str) -> bool {
     // selectors that could retrieve unintended attributes or change a search assertion.
     let mut chars = attribute.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+pub(crate) fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    if let Some(provider) = rustls::crypto::CryptoProvider::get_default() {
+        return provider.clone();
+    }
+    #[cfg(feature = "aws_lc_rs")]
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    #[cfg(all(not(feature = "aws_lc_rs"), feature = "ring"))]
+    #[allow(deprecated, reason = "Ring is an explicit compatibility option; AWS-LC remains the default")]
+    let provider = rustls::crypto::ring::default_provider();
+    Arc::new(provider)
 }

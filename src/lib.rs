@@ -38,7 +38,7 @@ mod user;
 pub use authenticator::LdapAuthenticator;
 pub use config::{DirectoryBuilder, SearchScope};
 pub use directory::{LdapDirectory, LdapEntry};
-pub use error::{ConfigurationError, Error};
+pub use error::{ConfigurationError, Error, TransportFailure};
 pub use user::{LdapUser, LdapUserDetailProvider};
 
 #[cfg(test)]

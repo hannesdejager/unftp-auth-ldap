@@ -25,6 +25,9 @@ rustls = { version = "0.23", default-features = false, features = ["std", "tls12
 rustls-native-certs = "0.8"
 rustls-pemfile = "2"
 thiserror = "2"
+# Operation spans match the other auth backends; skip_all keeps directory secrets out.
+tracing = "0.1"
+tracing-attributes = "0.1"
 tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
 unftp-core = "0.1.2"
 url = "2"
@@ -34,6 +37,7 @@ libunftp = { version = "0.27.1", default-features = false }
 unftp-sbe-fs = "0.4.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "process", "fs"] }
 tempfile = "3"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry"] }
 
 [lints.rust]
 unsafe_code = "forbid"

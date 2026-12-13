@@ -103,16 +103,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Mappers are fallible, synchronous, and must not block. They receive the canonical
+Mappers are fallible, synchronous, and must not block. They receive the original authenticated
 principal plus a crate-owned `LdapEntry`, avoiding an API dependency on ldap3.
-Attribute lookup is case-insensitive; check binary values as well as text for
+LDAP authentication canonicalizes its principal, but detail lookup never rewrites
+a principal supplied by another authenticator. The directory's canonical attribute
+remains available in the entry. Attribute lookup is case-insensitive; check binary values as well as text for
 attributes with binary syntax. Only explicitly requested attributes and the
 canonical username attribute are requested; wildcard selectors are rejected.
 Do not request password attributes or include sensitive values in mapper errors.
 
 `LdapUserDetailProvider::with_home_attribute(directory, "homeDirectory")` opts
-into one required absolute home path. Missing, multivalued, relative, Windows,
-and parent-traversing paths are rejected. No home attribute is mapped by default.
+into one required absolute native home path. Missing, multivalued, relative,
+and parent-traversing paths are rejected. Unix hosts accept Unix paths; Windows
+hosts accept normal drive-qualified or UNC paths and reject device namespaces. No home attribute is mapped by default.
 Interpret homes according to the storage backend: `unftp-sbe-fs` requires an
 absolute host path beneath its configured root. A directory's Unix home, Windows
 home, and an object-storage prefix are not interchangeable. Use a custom mapper
@@ -124,7 +127,9 @@ for application-specific storage paths, permissions, or unFTP's user type.
   falls back to plaintext after failure.
 - System roots are loaded once during `build()`. Add private CA certificates with
   `ca_certificates_pem`; `system_roots(false)` restricts trust to those CAs.
-  Missing usable roots and invalid certificates produce configuration errors.
+  Missing usable roots and invalid certificates produce typed configuration errors.
+  Transport failures distinguish I/O categories, TLS verification/handshake failure,
+  and protocol/driver failure without retaining raw sensitive diagnostics.
 - `allow_plaintext_for_testing()` explicitly permits unencrypted LDAP. This
   sends passwords in cleartext and is intended only for controlled local fixtures.
 - Connection establishment defaults to 5 seconds; the entire authentication or
@@ -145,7 +150,9 @@ by this authenticator.
 
 The default crypto provider is `aws_lc_rs`. For Ring, use
 `default-features = false, features = ["ring"]`. Enabling both is supported;
-this crate chooses AWS-LC explicitly to avoid Rustls's ambiguous-provider panic.
+the application's installed Rustls provider takes precedence, including custom
+providers. Without one, this crate chooses AWS-LC when enabled, otherwise Ring,
+to avoid Rustls's ambiguous-provider panic.
 When using Ring, also select Ring on your application's libunftp dependency.
 
 ## Active Directory configuration
