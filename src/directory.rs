@@ -1,7 +1,7 @@
 //! Connection ownership and bounded searches live here so authenticators and detail
 //! providers enforce identical identity policy and cancel drivers on every exit path.
 
-use crate::{DirectoryBuilder, Error, LdapAuthenticator};
+use crate::{DirectoryBuilder, Error, LdapAuthenticator, TransportFailure, error::transport_error};
 use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Scope, SearchEntry, SearchOptions};
 use std::{fmt, future::Future, sync::Arc};
 use tokio::{sync::Semaphore, task::JoinHandle};
@@ -99,7 +99,10 @@ impl LdapDirectory {
 
     pub(crate) async fn bounded<T>(&self, operation: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
         tokio::time::timeout(self.0.config.operation_timeout, async {
-            let _permit = self.0.permits.acquire().await.map_err(|_| Error::Transport)?;
+            let _permit = self.0.permits.acquire().await.map_err(|_| Error::Transport {
+                operation: "concurrency permit",
+                kind: TransportFailure::Protocol,
+            })?;
             operation.await
         })
         .await
@@ -109,7 +112,7 @@ impl LdapDirectory {
     pub(crate) async fn connect(&self) -> Result<Connection, Error> {
         let (driver, ldap) = LdapConnAsync::from_url_with_settings(self.0.settings.clone(), &self.0.url)
             .await
-            .map_err(|_| Error::Transport)?;
+            .map_err(|error| transport_error("connect", error))?;
         let task = tokio::spawn(async move {
             // Errors surface through the operation handle. Avoid logging raw LDAP
             // diagnostics from the detached driver.
@@ -137,7 +140,7 @@ impl LdapDirectory {
                 .ldap
                 .simple_bind(&service.dn, &service.password)
                 .await
-                .map_err(|_| Error::Transport)?;
+                .map_err(|error| transport_error("service bind", error))?;
             check_result("service bind", result)?;
         }
         let scope: Scope = self.0.config.scope.into();
@@ -152,9 +155,9 @@ impl LdapDirectory {
             .with_search_options(SearchOptions::new().sizelimit(2))
             .streaming_search(&self.0.config.base, scope, &self.filter(username), attrs)
             .await
-            .map_err(|_| Error::Transport)?;
+            .map_err(|error| transport_error("search", error))?;
         let mut found = None;
-        while let Some(entry) = search.next().await.map_err(|_| Error::Transport)? {
+        while let Some(entry) = search.next().await.map_err(|error| transport_error("search", error))? {
             if entry.is_ref() || entry.is_intermediate() {
                 return Err(Error::Referral);
             }

@@ -61,19 +61,27 @@ fn filter_input_is_literal_and_debug_output_is_redacted() {
 
 #[test]
 fn homes_require_explicit_absolute_safe_paths() {
-    for path in [
-        "relative",
-        "../alice",
-        "/alice/../bob",
-        "C:\\Users\\alice",
-        "/C:/alice",
-        "/alice\\bob",
-        "/alice\0",
-    ] {
+    for path in ["relative", "../alice", "/alice/../bob", "/alice\0"] {
         assert!(user::validate_home(path).is_err(), "{path:?}");
     }
-    for path in ["/", "/alice", "/users/alice"] {
-        assert!(user::validate_home(path).is_ok());
+    #[cfg(not(windows))]
+    {
+        for path in ["/", "/alice", "/users/alice"] {
+            assert!(user::validate_home(path).is_ok());
+        }
+        for path in [r"C:\Users\alice", "/C:/alice", r"/alice\bob"] {
+            assert!(user::validate_home(path).is_err());
+        }
+    }
+    #[cfg(windows)]
+    {
+        for path in [r"C:\Users\alice", "C:/Users/alice", r"\\server\share\alice"] {
+            let home = user::validate_home(path).unwrap();
+            assert!(home.is_absolute());
+        }
+        for path in ["/alice", r"C:alice", r"\\?\C:\alice", r"\\.\C:\alice", r"C:\alice\..\bob", r"C:\alice:stream"] {
+            assert!(user::validate_home(path).is_err(), "{path:?}");
+        }
     }
 }
 
@@ -174,4 +182,64 @@ async fn starttls_rejection_never_falls_back_to_password_bind() {
     });
     assert!(directory.authenticator().authenticate("alice", &Credentials::from("password")).await.is_err());
     peer.await.unwrap();
+}
+
+#[test]
+fn configuration_failures_are_distinguishable() {
+    assert!(matches!(
+        builder().operation_timeout(Duration::ZERO).build(),
+        Err(ConfigurationError::InvalidLimit { setting: "operation_timeout" })
+    ));
+    assert!(matches!(
+        builder().eligibility_filter("(broken").build(),
+        Err(ConfigurationError::InvalidFilter)
+    ));
+    assert!(matches!(
+        builder().service_account("cn=reader", "").build(),
+        Err(ConfigurationError::InvalidServiceAccount)
+    ));
+}
+
+#[test]
+fn transport_categories_do_not_retain_sensitive_diagnostics() {
+    use error::transport_error;
+    let secret = "sensitive-server-diagnostic";
+    let io = transport_error(
+        "connect",
+        ldap3::LdapError::Io {
+            source: std::io::Error::new(std::io::ErrorKind::ConnectionRefused, secret),
+        },
+    );
+    assert!(matches!(
+        io,
+        Error::Transport {
+            kind: TransportFailure::Io(std::io::ErrorKind::ConnectionRefused),
+            ..
+        }
+    ));
+    let tls = transport_error(
+        "connect",
+        ldap3::LdapError::Io {
+            source: std::io::Error::new(std::io::ErrorKind::InvalidData, rustls::Error::General(secret.into())),
+        },
+    );
+    assert!(matches!(
+        tls,
+        Error::Transport {
+            kind: TransportFailure::Tls,
+            ..
+        }
+    ));
+    let protocol = transport_error("search", ldap3::LdapError::AdapterInit(secret.into()));
+    assert!(matches!(
+        protocol,
+        Error::Transport {
+            kind: TransportFailure::Protocol,
+            ..
+        }
+    ));
+    for error in [io, tls, protocol] {
+        assert!(!format!("{error} {error:?}").contains(secret));
+        assert!(std::error::Error::source(&error).is_none());
+    }
 }

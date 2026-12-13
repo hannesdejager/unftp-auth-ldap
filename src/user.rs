@@ -22,7 +22,7 @@ pub struct LdapUser {
 }
 
 impl LdapUser {
-    /// The canonical identity from the configured username attribute.
+    /// The original authenticated identity supplied to the detail provider.
     pub fn username(&self) -> &str {
         &self.username
     }
@@ -85,8 +85,9 @@ impl LdapUserDetailProvider {
 
     /// Explicitly map one required LDAP attribute to an absolute FTP home path.
     ///
-    /// Missing, multivalued, relative, parent-traversing, and Windows-style paths
-    /// fail closed. Interpret this according to the storage backend's home-path contract; do not
+    /// Missing, multivalued, relative, and parent-traversing paths fail closed.
+    /// Homes must be absolute native paths: Unix paths on Unix and drive-qualified
+    /// or UNC paths on Windows. Windows device/verbatim paths are rejected. Interpret this according to the storage backend's home-path contract; do not
     /// enable it merely because a directory advertises an OS home directory.
     pub fn with_home_attribute(directory: LdapDirectory, attribute: impl Into<String>) -> Result<Self, ConfigurationError> {
         let attribute = attribute.into();
@@ -109,7 +110,8 @@ impl LdapUserDetailProvider {
 impl<U: UserDetail> LdapUserDetailProvider<U> {
     /// Map requested attributes into an application-owned user type.
     ///
-    /// The mapper receives the canonical principal and directory entry. Requested
+    /// The mapper receives the original authenticated principal and directory entry.
+    /// The directory's canonical attribute remains available through the entry. Requested
     /// attributes must be named attributes; wildcard selectors are rejected.
     /// Return an error for missing or malformed policy data rather than defaulting
     /// to more permissive settings. Mapper errors must not include credentials.
@@ -130,6 +132,7 @@ impl<U: UserDetail> LdapUserDetailProvider<U> {
 #[async_trait]
 impl<U: UserDetail> UserDetailProvider for LdapUserDetailProvider<U> {
     type User = U;
+    #[tracing_attributes::instrument(skip_all)]
     async fn provide_user_detail(&self, principal: &Principal) -> Result<U, UserDetailError> {
         let entry = self
             .directory
@@ -141,11 +144,10 @@ impl<U: UserDetail> UserDetailProvider for LdapUserDetailProvider<U> {
                 },
                 other => detail_error(other),
             })?;
-        let canonical = entry.single(self.directory.username_attribute()).map_err(detail_error)?;
-        let canonical = Principal {
-            username: canonical.to_owned(),
-        };
-        (self.mapper)(&canonical, entry)
+        // Account lookup enriches an authenticated identity; it must not replace
+        // the identity established by another authenticator. LDAP authentication
+        // already canonicalizes its own Principal before this lookup runs.
+        (self.mapper)(principal, entry)
     }
 }
 
@@ -153,14 +155,35 @@ fn validate_attributes(attributes: &[String]) -> Result<(), ConfigurationError> 
     if attributes.iter().all(|a| valid_attribute(a)) {
         Ok(())
     } else {
-        Err(ConfigurationError("requested attributes must be LDAP attribute names"))
+        Err(ConfigurationError::InvalidAttributes)
     }
 }
 
 pub(crate) fn validate_home(home: &str) -> Result<PathBuf, Error> {
     let path = Path::new(home);
-    if !home.starts_with('/') || home.contains(['\\', '\0', ':']) || path.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_))) {
-        return Err(Error::InvalidAttribute("expected an absolute FTP home without parent traversal"));
+    if home.contains('\0') || !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(Error::InvalidAttribute("expected an absolute native home without parent traversal"));
+    }
+    #[cfg(not(windows))]
+    if home.contains(['\\', ':']) {
+        return Err(Error::InvalidAttribute("Windows homes require a Windows host"));
+    }
+    #[cfg(windows)]
+    {
+        // Device namespaces bypass normal path interpretation. Permit ordinary
+        // disk and UNC paths only, and reject alternate data stream syntax.
+        let normal_prefix = matches!(path.components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::UNC(_, _)));
+        let ambiguous_component = path.components().any(|component| match component {
+            Component::Normal(name) => {
+                let name = name.to_string_lossy();
+                name.ends_with(['.', ' ']) || name.contains(['<', '>', '"', '|', '?', '*'])
+            }
+            _ => false,
+        });
+        if !normal_prefix || ambiguous_component || home.get(2..).is_some_and(|tail| tail.contains(':')) {
+            return Err(Error::InvalidAttribute("expected a normal Windows disk or UNC home"));
+        }
     }
     Ok(path.to_owned())
 }

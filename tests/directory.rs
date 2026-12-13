@@ -94,13 +94,19 @@ async fn ldaps_and_private_ca_verification() {
         .await
         .unwrap();
     let untrusted = LdapDirectory::builder(&url, "ou=people,dc=example,dc=org").anonymous_search().build().unwrap();
-    assert!(
-        untrusted
-            .authenticator()
-            .authenticate("alice", &Credentials::from("alice-password"))
-            .await
-            .is_err()
-    );
+    let error = untrusted
+        .authenticator()
+        .authenticate("alice", &Credentials::from("alice-password"))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        std::error::Error::source(&error).unwrap().downcast_ref::<Error>(),
+        Some(Error::Transport {
+            kind: unftp_auth_ldap::TransportFailure::Tls,
+            ..
+        })
+    ));
+
     let untrusted_starttls = LdapDirectory::builder(std::env::var("LDAP_TEST_URL").unwrap(), "ou=people,dc=example,dc=org")
         .anonymous_search()
         .build()
@@ -158,4 +164,21 @@ async fn service_bind_failure_is_not_a_bad_user_password() {
             code: 49
         })
     ));
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires isolated Docker LDAP fixture: make test-integration"]
+async fn mapper_preserves_original_principal_and_propagates_application_errors() {
+    let details = LdapUserDetailProvider::with_mapper(common::directory(), ["uid"], |principal, entry| {
+        assert_eq!(principal.username, "ALICE");
+        assert_eq!(entry.values("uid").unwrap(), &["alice"]);
+        Err::<unftp_core::auth::DefaultUser, _>(unftp_core::auth::UserDetailError::new("application policy rejected account"))
+    })
+    .unwrap();
+    let error = details.provide_user_detail(&Principal { username: "ALICE".into() }).await.unwrap_err();
+    assert!(matches!(error, unftp_core::auth::UserDetailError::ImplPropagated(ref message, None)
+        if message == "application policy rejected account"));
+    let plain = LdapUserDetailProvider::new(common::directory());
+    let user = plain.provide_user_detail(&Principal { username: "ALICE".into() }).await.unwrap();
+    assert_eq!(user.username(), "ALICE");
 }
