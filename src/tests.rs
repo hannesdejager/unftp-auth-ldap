@@ -243,3 +243,12 @@ fn transport_categories_do_not_retain_sensitive_diagnostics() {
         assert!(std::error::Error::source(&error).is_none());
     }
 }
+
+#[test]
+fn malformed_pem_is_a_configuration_error() {
+    let result = LdapDirectory::builder("ldaps://localhost", "dc=x")
+        .anonymous_search()
+        .ca_certificates_pem("-----BEGIN CERTIFICATE-----\n@@@@\n-----END CERTIFICATE-----\n")
+        .build();
+    assert!(matches!(result, Err(ConfigurationError::InvalidCaCertificates)));
+}

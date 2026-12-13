@@ -35,3 +35,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: make pr-prep
       - run: make test-integration
+
+  # MSRV = Minimum Supported Rust Version, declared by package.rust-version in
+  # Cargo.toml. Check the library with that compiler so a newer API or dependency
+  # cannot silently break consumers. Test each TLS provider independently;
+  # the other jobs exercise tests/examples on current stable Rust.
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.92.0
+      - run: cargo check --locked --lib --no-default-features --features aws_lc_rs
+      - run: cargo check --locked --lib --no-default-features --features ring

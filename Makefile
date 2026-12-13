@@ -1,5 +1,6 @@
 .PHONY: pr-prep test-integration
 pr-prep:
+	python3 -m unittest discover -s scripts -p 'test_*.py'
 	cargo fmt --all -- --check
 	cargo clippy --all-targets --all-features -- -D warnings
 	cargo test --all-features

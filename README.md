@@ -13,18 +13,13 @@ LDAP authentication and independently configurable user-detail lookup for
 [libunftp](https://github.com/Cloudinvoke/libunftp). Use your existing directory
 passwords while keeping FTP account policy and storage mapping explicit.
 
-This crate is initially unpublished. The crates.io, download, and docs.rs badges
-will become available after the first publication. CI and license badges work
-independently of publication.
-
 ## Configure a directory
 
-The crate implements the published `unftp-core` 0.1.2 interfaces. For development,
-use a path dependency; switch to a version dependency after publication.
+Requires Rust 1.92 or newer and implements the `unftp-core` 0.1.2 interfaces.
 
 ```toml
 [dependencies]
-unftp-auth-ldap = { path = "../unftp-auth-ldap" }
+unftp-auth-ldap = "0.1.0"
 unftp-core = "0.1.2"
 libunftp = "0.27.1"
 unftp-sbe-fs = "0.4.2"
@@ -224,6 +219,22 @@ and real curl downloads/listings with separate user homes and rejection of
 cross-home access. The runner also executes both examples against the fixture.
 CI runs unit/build checks on Linux, macOS, and Windows for each crypto provider;
 Linux additionally runs all LDAP and FTP integration tests.
+
+The **MSRV (Minimum Supported Rust Version)** job checks that the library builds
+with Rust 1.92.0, matching `package.rust-version` in Cargo.toml. It checks AWS-LC
+and Ring separately with the committed lockfile, catching compiler/API or
+resolved dependency changes that would break the supported minimum. This is a
+library compatibility check; the other CI jobs run tests and examples on current
+stable Rust. Update the declared minimum, CI compiler, and release documentation
+together when intentionally raising compiler requirements.
+
+## Releases
+
+Follow [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md). Every crates.io release must
+have a matching GitHub Release and immutable tag named
+`v<version>` (for example `v0.1.0`).
+Pushing a release tag runs validation and creates the GitHub Release from the
+dated [changelog](CHANGELOG.md) entry. It does not publish to crates.io.
 
 ## License
 

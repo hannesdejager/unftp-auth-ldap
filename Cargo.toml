@@ -2,6 +2,7 @@
 name = "unftp-auth-ldap"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.92"
 authors = ["Hannes de Jager <hannes@cloudinvoke.com>"]
 license = "Apache-2.0"
 description = "LDAP authentication and user-detail lookup for libunftp"
@@ -23,7 +24,9 @@ async-trait = "0.1"
 ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls", "rustls-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-native-certs = "0.8"
-rustls-pemfile = "2"
+# rustls-pemfile is archived (RUSTSEC-2025-0134). Its maintained parser is
+# already provided by Rustls's pki-types; use it directly rather than the wrapper.
+rustls-pki-types = "1.16"
 thiserror = "2"
 # Operation spans match the other auth backends; skip_all keeps directory secrets out.
 tracing = "0.1"

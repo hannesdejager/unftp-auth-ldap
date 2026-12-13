@@ -4,7 +4,8 @@
 use crate::{ConfigurationError, LdapDirectory};
 use ldap3::{LdapConnSettings, Scope};
 use rustls::{ClientConfig, RootCertStore};
-use std::{fmt, io::Cursor, sync::Arc, time::Duration};
+use rustls_pki_types::{CertificateDer, pem::PemObject};
+use std::{fmt, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use url::Url;
 
@@ -222,7 +223,7 @@ impl DirectoryBuilder {
                 roots.add_parsable_certificates(native.certs);
             }
             if !self.ca_pem.is_empty() {
-                let certs = rustls_pemfile::certs(&mut Cursor::new(&self.ca_pem))
+                let certs = CertificateDer::pem_slice_iter(&self.ca_pem)
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|_| ConfigurationError::InvalidCaCertificates)?;
                 if certs.is_empty() {

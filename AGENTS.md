@@ -109,6 +109,27 @@ Do not publish crates, create tags, or bump existing versions unless explicitly 
 Do not introduce blocking filesystem or network operations in async request paths.
 The builder may load certificate roots synchronously during application startup.
 
+## Releases
+
+Follow [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for every release. Publication
+is complete only when the version is available on crates.io, docs.rs builds,
+and the matching GitHub Release is published. Tags are immutable and use
+`v<version>` (for example `v0.1.0`).
+Release commits name the crate and version. The tag must identify the validated
+release commit on master and agree with Cargo.toml and a dated changelog entry.
+
+Before final release validation, apply compatible dependency requirement updates
+with `cargo upgrade`, review the diff, then inspect `cargo upgrade --dry-run`.
+Record concrete reasons for intentional pins or deferred updates. Recheck the
+Rust 1.92 MSRV and both TLS providers against the updated dependency set. Do not
+raise the MSRV silently. Document why changes matter and link verified merged
+PRs in changelog/release notes. The first version's changelog starts with
+`Initial Version` and summarizes features and shortcomings; subsequent releases
+track individual changes. Start GitHub notes with `Changes in this release:`
+rather than a duplicate title. No crate publication, tag, or GitHub Release may
+be created without explicit user authorization. A request to edit release
+instructions is not authorization to perform a release.
+
 ## Git Commit messages
 
 - No conventional commits please
