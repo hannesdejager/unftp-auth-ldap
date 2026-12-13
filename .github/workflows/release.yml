@@ -27,6 +27,10 @@ jobs:
           components: clippy, rustfmt
       - name: Validate tag, master ancestry, and release notes
         run: |
+          # checkout can replace an annotated local tag with the event's commit
+          # SHA. Restore the tag object from origin before checking its type.
+          # This updates only the runner's ref; it never rewrites the remote tag.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           test "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master
           python3 scripts/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
